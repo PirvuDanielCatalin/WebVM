@@ -1,0 +1,60 @@
+name: Debug DNS round 2
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Host resolution (control)
+        run: |
+          cat /etc/resolv.conf
+          for i in 1 2 3; do getent ahostsv4 deb.debian.org | head -1; done
+
+      - name: i386 docker run (no explicit dns)
+        run: |
+          docker run --rm --platform=linux/386 i386/debian:bookworm sh -c \
+            'cat /etc/resolv.conf; echo ---; getent hosts deb.debian.org; echo "getent_exit=$?"' \
+            || echo "I386 DOCKER RUN DNS FAIL"
+
+      - name: i386 build x3 (default network)
+        run: |
+          cat > /tmp/df-i386 <<'EOF'
+          FROM --platform=linux/386 i386/debian:bookworm
+          RUN cat /etc/resolv.conf && getent hosts deb.debian.org
+          EOF
+          for i in 1 2 3; do
+            echo "=== attempt $i ==="
+            docker build --no-cache -f /tmp/df-i386 /tmp/ 2>&1 | grep -E "getent|Temporary|DONE 0.[12]s$" || true
+            docker build --no-cache -f /tmp/df-i386 /tmp/ > /dev/null 2>&1 && echo "attempt $i: OK" || echo "attempt $i: FAIL"
+          done
+
+      - name: i386 build x2 (network=host)
+        run: |
+          for i in 1 2; do
+            echo "=== host attempt $i ==="
+            docker build --network=host --no-cache -f /tmp/df-i386 /tmp/ 2>&1 | grep -E "nameserver|getent|Temporary|ERROR" || true
+          done
+
+      - name: amd64 build x2 (control)
+        run: |
+          cat > /tmp/df-amd64 <<'EOF'
+          FROM debian:bookworm
+          RUN cat /etc/resolv.conf && getent hosts deb.debian.org
+          EOF
+          for i in 1 2; do
+            echo "=== amd64 attempt $i ==="
+            docker build --no-cache -f /tmp/df-amd64 /tmp/ > /dev/null 2>&1 && echo "amd64 attempt $i: OK" || echo "amd64 attempt $i: FAIL"
+          done
+
+      - name: i386 build with --add-host from host resolution
+        run: |
+          IP=$(getent ahostsv4 deb.debian.org | head -1 | awk '{print $1}')
+          SECIP=$(getent ahostsv4 security.debian.org | head -1 | awk '{print $1}')
+          echo "deb.debian.org=$IP security.debian.org=$SECIP"
+          docker build --no-cache \
+            --add-host=deb.debian.org:$IP \
+            --add-host=security.debian.org:$SECIP \
+            -f /tmp/df-i386 /tmp/ 2>&1 | grep -E "nameserver|getent|Temporary|ERROR|DONE" | head -10 \
+            && echo "ADD-HOST BUILD: OK" || echo "ADD-HOST BUILD: FAIL"
