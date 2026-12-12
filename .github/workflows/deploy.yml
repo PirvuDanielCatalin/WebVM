@@ -127,7 +127,7 @@ jobs:
       # Run the docker image so that we can export the container.
       # Run the Docker container with the Google Public DNS nameservers: 8.8.8.8, 8.8.4.4
       - run: |
-          docker run --dns 8.8.8.8 --dns 8.8.4.4 -d $TAG
+          docker run --dns 8.8.8.8 --dns 8.8.4.4 -e TAILSCALE_AUTH_KEY="${{ secrets.TAILSCALE_AUTH_KEY }}" -d $TAG
           echo "CONTAINER_ID=$(sudo docker ps -aq)" >> $GITHUB_ENV
 
       # We extract the CMD, we first need to figure whether the Dockerfile uses CMD or an Entrypoint.
@@ -151,7 +151,7 @@ jobs:
       - name: Extracting env, args and cwd.
         shell: bash
         run: |
-          echo "ENV=$( sudo docker inspect $CONTAINER_ID | jq --compact-output  '.[0].Config.Env' )" >> $GITHUB_ENV
+          echo "ENV=$( sudo docker inspect $CONTAINER_ID | jq --compact-output  '.[0].Config.Env | map(select(. | startswith("TAILSCALE_AUTH_KEY=") | not))' )" >> $GITHUB_ENV
           echo "CWD=$( sudo docker inspect $CONTAINER_ID | jq --compact-output '.[0].Config.WorkingDir' )" >> $GITHUB_ENV
 
       # We create and mount the base ext2 image to extract the Docker container's filesystem its contents into.
