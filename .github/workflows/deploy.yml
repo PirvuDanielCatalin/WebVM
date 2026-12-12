@@ -112,19 +112,17 @@ jobs:
       # Create directory to host the image from.
       - run: sudo mkdir -p $DEPLOY_DIR
 
-      - name: Resolve Debian mirrors on host and build i386 Docker image
-        run: |
-          DEB_IP=$(getent ahostsv4 deb.debian.org | head -1 | awk '{print $1}')
-          SEC_IP=$(getent ahostsv4 security.debian.org | head -1 | awk '{print $1}')
-          echo "Resolved deb.debian.org to $DEB_IP"
-          echo "Resolved security.debian.org to $SEC_IP"
-          
-          docker build . \
-            --tag $TAG \
-            --file ${{ github.event.inputs.DOCKERFILE_PATH }} \
-            --platform=i386 \
-            --add-host=deb.debian.org:$DEB_IP \
-            --add-host=security.debian.org:$SEC_IP
+      # Root cause: GH Actions runners (2026 egress-proxy sandbox) block/return 
+      # ENOSYS ("Function not implemented") for 32-bit i386 socket() syscalls.
+      # Native i386 execution fails to create network sockets at kernel level.
+      # Fix: install tonistiigi/binfmt --install i386 so BuildKit runs i386
+      # containers through qemu-user-emulation (which translates 32-bit syscalls
+      # into native 64-bit ones), bypassing the 32-bit syscall restriction.
+      - name: Enable qemu-binfmt for i386 Docker builds
+        run: docker run --privileged --rm tonistiigi/binfmt --install i386
+
+      - name: Build the i386 Dockerfile image
+        run: docker build . --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386
       
       # Run the docker image so that we can export the container.
       # Run the Docker container with the Google Public DNS nameservers: 8.8.8.8, 8.8.4.4
