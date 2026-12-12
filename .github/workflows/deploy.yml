@@ -130,6 +130,23 @@ jobs:
           docker run --dns 8.8.8.8 --dns 8.8.4.4 -e TAILSCALE_AUTH_KEY="${{ secrets.TAILSCALE_AUTH_KEY }}" -d $TAG
           echo "CONTAINER_ID=$(sudo docker ps -aq)" >> $GITHUB_ENV
 
+      # Wait until `tailscale up` (started by entrypoint.sh) has authenticated,
+      # so /var/lib/tailscale/tailscaled.state is fully written BEFORE the
+      # filesystem is exported into the ext2 image. This is what gives the VM
+      # its persistent node identity (same 100.x.y.z IP on every boot).
+      - name: Wait for Tailscale authentication
+        if: ${{ secrets.TAILSCALE_AUTH_KEY != '' }}
+        run: |
+          for i in $(seq 1 30); do
+            if sudo docker exec $CONTAINER_ID tailscale ip -4 > /dev/null 2>&1; then
+              echo "Tailscale authenticated with IP: $(sudo docker exec $CONTAINER_ID tailscale ip -4)"
+              exit 0
+            fi
+            echo "Attempt $i/30: not authenticated yet, waiting 2s..."
+            sleep 2
+          done
+          echo "::warning::Tailscale did not authenticate within 60s; exporting image anyway."
+
       # We extract the CMD, we first need to figure whether the Dockerfile uses CMD or an Entrypoint.
       - name: Extracting CMD / Entrypoint and args
         shell: bash
@@ -201,7 +218,6 @@ jobs:
       # Move required files for gh-pages deployment to the deployment directory $DEPLOY_DIR.
       - name: Copy build
         run: |
-          rm build/alpine.html
           sudo mv build/* $DEPLOY_DIR/
 
       # We generate index.list files for our httpfs to function properly.
