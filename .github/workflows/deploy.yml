@@ -112,17 +112,19 @@ jobs:
       # Create directory to host the image from.
       - run: sudo mkdir -p $DEPLOY_DIR
 
-      # Force public DNS on the host: BuildKit copies /etc/resolv.conf from the host
-      # into build containers, where the runner's systemd-resolved stub (127.0.0.53)
-      # is unreachable, causing "Temporary failure resolving 'deb.debian.org'".
-      - name: Force public DNS for Docker builds
+      - name: Resolve Debian mirrors on host and build i386 Docker image
         run: |
-          echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf
-          echo "nameserver 1.1.1.1" | sudo tee -a /etc/resolv.conf
-          cat /etc/resolv.conf
-
-      # Build the i386 Dockerfile image.
-      - run: docker build . --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386
+          DEB_IP=$(getent ahostsv4 deb.debian.org | head -1 | awk '{print $1}')
+          SEC_IP=$(getent ahostsv4 security.debian.org | head -1 | awk '{print $1}')
+          echo "Resolved deb.debian.org to $DEB_IP"
+          echo "Resolved security.debian.org to $SEC_IP"
+          
+          docker build . \
+            --tag $TAG \
+            --file ${{ github.event.inputs.DOCKERFILE_PATH }} \
+            --platform=i386 \
+            --add-host=deb.debian.org:$DEB_IP \
+            --add-host=security.debian.org:$SEC_IP
       
       # Run the docker image so that we can export the container.
       # Run the Docker container with the Google Public DNS nameservers: 8.8.8.8, 8.8.4.4
