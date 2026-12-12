@@ -113,7 +113,11 @@ jobs:
       - run: sudo mkdir -p $DEPLOY_DIR
 
       # Build the i386 Dockerfile image.
-      - run: docker build . --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386
+      # --network=host: avoids intermittent DNS failures ("Temporary failure resolving
+      # 'deb.debian.org'") caused by Docker's embedded DNS on GitHub Actions runners.
+      # Safe here: the later `docker run --dns 8.8.8.8 ...` step rewrites resolv.conf
+      # before the filesystem is exported into the ext2 image.
+      - run: docker build . --network=host --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386
       
       # Run the docker image so that we can export the container.
       # Run the Docker container with the Google Public DNS nameservers: 8.8.8.8, 8.8.4.4
