@@ -139,15 +139,22 @@ jobs:
           TAILSCALE_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
         if: ${{ env.TAILSCALE_AUTH_KEY != '' }}
         run: |
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if sudo docker exec $CONTAINER_ID tailscale ip -4 > /dev/null 2>&1; then
               echo "Tailscale authenticated with IP: $(sudo docker exec $CONTAINER_ID tailscale ip -4)"
               exit 0
             fi
-            echo "Attempt $i/30: not authenticated yet, waiting 2s..."
+            echo "Attempt $i/60: not authenticated yet, waiting 2s..."
             sleep 2
           done
-          echo "::warning::Tailscale did not authenticate within 60s; exporting image anyway."
+          # Diagnostic: dump what tailscale itself reported before we export.
+          echo "=== docker logs (container entrypoint + tailscaled output) ==="
+          sudo docker logs $CONTAINER_ID 2>&1 | tail -n 60 || true
+          echo "=== tailscale status ==="
+          sudo docker exec $CONTAINER_ID tailscale status 2>&1 || true
+          echo "=== tailscale ip -4 ==="
+          sudo docker exec $CONTAINER_ID tailscale ip -4 2>&1 || true
+          echo "::warning::Tailscale did not authenticate within 120s; exporting image anyway."
 
       # We extract the CMD, we first need to figure whether the Dockerfile uses CMD or an Entrypoint.
       - name: Extracting CMD / Entrypoint and args
