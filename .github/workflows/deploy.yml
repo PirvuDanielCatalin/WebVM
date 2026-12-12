@@ -149,7 +149,7 @@ jobs:
           for i in $(seq 1 60); do
             if sudo docker cp "$CONTAINER_ID":/tmp/.tailscale_up /tmp/ts_up_marker 2>/dev/null; then
               echo "Tailscale connected (marker present in container)"
-              rm -f /tmp/ts_up_marker
+              sudo rm -f /tmp/ts_up_marker
               exit 0
             fi
             if [ $((i % 10)) -eq 0 ]; then
