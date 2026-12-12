@@ -112,12 +112,15 @@ jobs:
       # Create directory to host the image from.
       - run: sudo mkdir -p $DEPLOY_DIR
 
+      # Configure Docker daemon DNS to public DNS servers (8.8.8.8, 1.1.1.1)
+      # to prevent systemd-resolved (127.0.0.53) issues inside containers during build.
+      - name: Configure Docker DNS
+        run: |
+          sudo bash -c 'echo "{\"dns\": [\"8.8.8.8\", \"1.1.1.1\"]}" > /etc/docker/daemon.json'
+          sudo systemctl restart docker
+
       # Build the i386 Dockerfile image.
-      # --network=host: avoids intermittent DNS failures ("Temporary failure resolving
-      # 'deb.debian.org'") caused by Docker's embedded DNS on GitHub Actions runners.
-      # Safe here: the later `docker run --dns 8.8.8.8 ...` step rewrites resolv.conf
-      # before the filesystem is exported into the ext2 image.
-      - run: docker build . --network=host --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386
+      - run: docker build . --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386
       
       # Run the docker image so that we can export the container.
       # Run the Docker container with the Google Public DNS nameservers: 8.8.8.8, 8.8.4.4
