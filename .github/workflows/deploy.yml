@@ -139,22 +139,23 @@ jobs:
           TAILSCALE_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
         if: ${{ env.TAILSCALE_AUTH_KEY != '' }}
         run: |
+          # The container's entrypoint `exec`s the image CMD (/bin/bash) which exits
+          # instantly, so the container is already STOPPED here and `docker exec`
+          # cannot work. Poll the persisted `docker logs` for the marker tailscaled
+          # prints once the node is online with a 100.x.y.z IP (this is what bakes
+          # the persistent node identity into the exported ext2 image).
           for i in $(seq 1 60); do
-            if sudo docker exec $CONTAINER_ID tailscale ip -4 > /dev/null 2>&1; then
-              echo "Tailscale authenticated with IP: $(sudo docker exec $CONTAINER_ID tailscale ip -4)"
+            if sudo docker logs $CONTAINER_ID 2>/dev/null | grep -q "peerapi: serving on http://100\."; then
+              echo "Tailscale connected: $(sudo docker logs $CONTAINER_ID 2>/dev/null | grep -o 'peerapi: serving on http://100\.[0-9.]*' | head -1)"
               exit 0
             fi
-            echo "Attempt $i/60: not authenticated yet, waiting 2s..."
+            echo "Attempt $i/60: not connected yet, waiting 2s..."
             sleep 2
           done
-          # Diagnostic: dump what tailscale itself reported before we export.
-          echo "=== docker logs (container entrypoint + tailscaled output) ==="
+          # Diagnostic: dump what tailscaled reported before we export.
+          echo "=== docker logs (entrypoint + tailscaled output) ==="
           sudo docker logs $CONTAINER_ID 2>&1 | tail -n 60 || true
-          echo "=== tailscale status ==="
-          sudo docker exec $CONTAINER_ID tailscale status 2>&1 || true
-          echo "=== tailscale ip -4 ==="
-          sudo docker exec $CONTAINER_ID tailscale ip -4 2>&1 || true
-          echo "::warning::Tailscale did not authenticate within 120s; exporting image anyway."
+          echo "::warning::Tailscale did not connect within 120s; exporting image anyway."
 
       # We extract the CMD, we first need to figure whether the Dockerfile uses CMD or an Entrypoint.
       - name: Extracting CMD / Entrypoint and args
