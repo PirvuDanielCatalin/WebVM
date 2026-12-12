@@ -126,44 +126,40 @@ jobs:
       
       # Run the docker image so that we can export the container.
       # Run the Docker container with the Google Public DNS nameservers: 8.8.8.8, 8.8.4.4
+      # The ID is captured from `docker run`'s stdout (single, full 64-char ID),
+      # NOT from `docker ps -aq`, which prints one short ID per container and can
+      # yield a multi-line value that corrupts the GITHUB_ENV variable.
       - run: |
-          docker run --dns 8.8.8.8 --dns 8.8.4.4 -e TAILSCALE_AUTH_KEY="${{ secrets.TAILSCALE_AUTH_KEY }}" -d $TAG
-          echo "CONTAINER_ID=$(sudo docker ps -aq)" >> $GITHUB_ENV
+          CONTAINER_ID=$(docker run --dns 8.8.8.8 --dns 8.8.4.4 -e TAILSCALE_AUTH_KEY="${{ secrets.TAILSCALE_AUTH_KEY }}" -d $TAG)
+          echo "Container started: $CONTAINER_ID"
+          echo "CONTAINER_ID=$CONTAINER_ID" >> $GITHUB_ENV
 
       # Wait until `tailscale up` (started by entrypoint.sh) has authenticated,
       # so /var/lib/tailscale/tailscaled.state is fully written BEFORE the
       # filesystem is exported into the ext2 image. This is what gives the VM
       # its persistent node identity (same 100.x.y.z IP on every boot).
+      # The entrypoint touches /tmp/.tailscale_up on success; we poll that
+      # marker with `docker cp`, which works on stopped containers too and
+      # avoids the flaky `docker logs` capture behavior on GH runners.
       - name: Wait for Tailscale authentication
         env:
           TAILSCALE_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
         if: ${{ env.TAILSCALE_AUTH_KEY != '' }}
         run: |
-          # The container's entrypoint `exec`s the image CMD (/bin/bash) which exits
-          # instantly, so the container is already STOPPED here and `docker exec`
-          # cannot work. Poll the persisted `docker logs` for the markers tailscaled
-          # prints once the node is online with a 100.x.y.z IP (this is what bakes
-          # the persistent node identity into the exported ext2 image).
-          #
-          # Note: capture to a file and grep the file. A `docker logs | grep -q`
-          # pipeline is unreliable here: grep -q exits on the first match, SIGPIPE
-          # kills docker logs mid-write, and under pipefail the pipeline reports
-          # failure even on a match.
           for i in $(seq 1 60); do
-            sudo docker logs $CONTAINER_ID > /tmp/tailscale.log 2>/dev/null || true
-            if grep -qE "peerapi: serving on http://100|Switching ipn state .*-> Running" /tmp/tailscale.log; then
-              echo "Tailscale connected: $(grep -o 'peerapi: serving on http://100[.0-9]*' /tmp/tailscale.log | head -1)"
+            if sudo docker cp "$CONTAINER_ID":/tmp/.tailscale_up /tmp/ts_up_marker 2>/dev/null; then
+              echo "Tailscale connected (marker present in container)"
+              rm -f /tmp/ts_up_marker
               exit 0
             fi
             if [ $((i % 10)) -eq 0 ]; then
-              echo "Attempt $i/60: not connected yet ($(wc -l < /tmp/tailscale.log) log lines), waiting 2s..."
+              echo "Attempt $i/60: no marker yet, waiting 2s..."
             fi
             sleep 2
           done
           # Diagnostic: dump what tailscaled reported before we export.
           echo "=== docker logs (entrypoint + tailscaled output) ==="
-          sudo docker logs $CONTAINER_ID 2>&1 | tail -n 60 || true
-          echo "marker matches in captured log: $(grep -cE "peerapi: serving on http://100|Switching ipn state .*-> Running" /tmp/tailscale.log || true)"
+          sudo docker logs "$CONTAINER_ID" 2>&1 | tail -n 60 || true
           echo "::warning::Tailscale did not connect within 120s; exporting image anyway."
 
       # We extract the CMD, we first need to figure whether the Dockerfile uses CMD or an Entrypoint.
