@@ -15,7 +15,7 @@ if command -v tailscaled &> /dev/null; then
     # On success, touch a marker file so the CI wait step can verify the connection
     # via `docker cp` (which keeps working even after the container has stopped).
     if [ -n "$TAILSCALE_AUTH_KEY" ]; then
-        if tailscale up --auth-key="$TAILSCALE_AUTH_KEY" --hostname=webvm --accept-dns=true; then
+        if tailscale up --auth-key="$TAILSCALE_AUTH_KEY" --hostname=danel-webvm --accept-dns=true; then
             touch /tmp/.tailscale_up
         else
             echo "tailscale up failed (continuing without tailnet)"

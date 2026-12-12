@@ -23,7 +23,7 @@ Pagina rezultată este servită prin GitHub Pages la URL-ul repo-ului.
 
 1. În consola de administrare Tailscale → *Settings* → *Keys*, generează un **auth key** cu opțiunile **Reusable** și **Pre-approved** (expirare cât mai lungă).
 2. Adaugă-l ca secret GitHub, cu numele `TAILSCALE_AUTH_KEY` (*Settings* → *Secrets and variables* → *Actions*).
-3. După prima rulare reușită, în consola Tailscale găsește nodul `webvm` și dezactivează **Key expiry** pe el — altfel nodul va fi deconectat automat la expirarea cheii.
+3. După prima rulare reușită, în consola Tailscale găsește nodul `danel-webvm` și dezactivează **Key expiry** pe el — altfel nodul va fi deconectat automat la expirarea cheii.
 
 Dacă secretul lipsește, VM-ul pornește oricum, doar că fără Tailscale conectat (pașul de autentificare este non-fatal).
 
